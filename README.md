@@ -74,6 +74,8 @@ curl http://localhost:8080/api/v1/subscribers/user-1/notifications
 
 Полная спецификация: **Swagger UI** — http://localhost:8080/api/documentation
 
+**Postman-коллекция:** импортируйте файл [`postman/Notification-Service.postman_collection.json`](postman/Notification-Service.postman_collection.json) в Postman или Insomnia. Переменная `baseUrl` по умолчанию — `http://localhost:8080`.
+
 ### Mock-провайдеры (для тестов)
 
 Поведение зависит от префикса `subscriber_id`:

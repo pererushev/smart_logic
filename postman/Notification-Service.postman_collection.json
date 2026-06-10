@@ -1,0 +1,341 @@
+{
+	"info": {
+		"_postman_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+		"name": "Notification Service",
+		"description": "Микросервис массовых SMS/Email уведомлений.\n\nПеременная `baseUrl` по умолчанию: http://localhost:8080\n\nMock-провайдеры (префикс subscriber_id):\n- `invalid-*` — discarded\n- `unavailable-*` — временная ошибка, retry\n- `pending-*` — sent без подтверждения доставки\n- остальные — delivered",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+	},
+	"variable": [
+		{
+			"key": "baseUrl",
+			"value": "http://localhost:8080"
+		},
+		{
+			"key": "subscriberId",
+			"value": "user-1"
+		},
+		{
+			"key": "idempotencyKey",
+			"value": "req-{{$timestamp}}"
+		}
+	],
+	"item": [
+		{
+			"name": "Notifications",
+			"item": [
+				{
+					"name": "Bulk — transactional SMS",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('Status 202 Accepted', function () {",
+									"    pm.response.to.have.status(202);",
+									"});",
+									"",
+									"const json = pm.response.json();",
+									"pm.test('Response has bulk_dispatch_id', function () {",
+									"    pm.expect(json).to.have.property('bulk_dispatch_id');",
+									"    pm.expect(json.duplicate).to.eql(false);",
+									"});",
+									"",
+									"if (json.notification_ids && json.notification_ids.length > 0) {",
+									"    pm.collectionVariables.set('subscriberId', 'user-1');",
+									"}"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Accept",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"channel\": \"sms\",\n  \"priority\": \"transactional\",\n  \"message\": \"Ваш код доступа: 4821\",\n  \"subscriber_ids\": [\"user-1\", \"user-2\"],\n  \"idempotency_key\": \"{{idempotencyKey}}\"\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/notifications/bulk",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "notifications", "bulk"]
+						},
+						"description": "Критичная SMS-рассылка. Сообщения попадают в очередь `notifications.high`."
+					},
+					"response": []
+				},
+				{
+					"name": "Bulk — marketing Email",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Accept",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"channel\": \"email\",\n  \"priority\": \"marketing\",\n  \"message\": \"Скидка 20% только сегодня!\",\n  \"subscriber_ids\": [\"user-10\", \"user-11\", \"user-12\"],\n  \"idempotency_key\": \"marketing-{{$timestamp}}\"\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/notifications/bulk",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "notifications", "bulk"]
+						},
+						"description": "Маркетинговая email-рассылка. Очередь `notifications.normal`."
+					},
+					"response": []
+				},
+				{
+					"name": "Bulk — idempotent retry (duplicate)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('Duplicate request returns 200', function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"pm.test('duplicate flag is true', function () {",
+									"    pm.expect(pm.response.json().duplicate).to.eql(true);",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Accept",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"channel\": \"sms\",\n  \"priority\": \"transactional\",\n  \"message\": \"Ваш код доступа: 4821\",\n  \"subscriber_ids\": [\"user-1\", \"user-2\"],\n  \"idempotency_key\": \"{{idempotencyKey}}\"\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/notifications/bulk",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "notifications", "bulk"]
+						},
+						"description": "Повторный запрос с тем же `idempotency_key`. Выполните после «Bulk — transactional SMS»."
+					},
+					"response": []
+				},
+				{
+					"name": "Bulk — mock discarded (invalid subscriber)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Accept",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"channel\": \"email\",\n  \"priority\": \"marketing\",\n  \"message\": \"Тест отброшенного сообщения\",\n  \"subscriber_ids\": [\"invalid-user-99\"],\n  \"idempotency_key\": \"invalid-{{$timestamp}}\"\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/notifications/bulk",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "notifications", "bulk"]
+						},
+						"description": "subscriber_id с префиксом `invalid-` → статус `discarded`."
+					},
+					"response": []
+				},
+				{
+					"name": "Bulk — mock temporary failure (retry)",
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Accept",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"channel\": \"sms\",\n  \"priority\": \"transactional\",\n  \"message\": \"Тест retry при недоступности шлюза\",\n  \"subscriber_ids\": [\"unavailable-user-1\"],\n  \"idempotency_key\": \"unavailable-{{$timestamp}}\"\n}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/notifications/bulk",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "notifications", "bulk"]
+						},
+						"description": "subscriber_id с префиксом `unavailable-` → временная ошибка, автоматический retry."
+					},
+					"response": []
+				},
+				{
+					"name": "Bulk — validation error",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('Status 422 Unprocessable', function () {",
+									"    pm.response.to.have.status(422);",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Accept",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{}"
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/notifications/bulk",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "notifications", "bulk"]
+						},
+						"description": "Пустое тело — ожидается 422 с ошибками валидации."
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "Subscribers",
+			"item": [
+				{
+					"name": "Get subscriber notifications",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('Status 200 OK', function () {",
+									"    pm.response.to.have.status(200);",
+									"});",
+									"pm.test('Response is array', function () {",
+									"    pm.expect(pm.response.json()).to.be.an('array');",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Accept",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/subscribers/{{subscriberId}}/notifications",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "subscribers", "{{subscriberId}}", "notifications"]
+						},
+						"description": "История и текущие статусы всех уведомлений подписчика."
+					},
+					"response": []
+				},
+				{
+					"name": "Get subscriber notifications — filter by status",
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Accept",
+								"value": "application/json"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/subscribers/{{subscriberId}}/notifications?status=delivered",
+							"host": ["{{baseUrl}}"],
+							"path": ["api", "v1", "subscribers", "{{subscriberId}}", "notifications"],
+							"query": [
+								{
+									"key": "status",
+									"value": "delivered",
+									"description": "queued | sent | delivered | discarded"
+								}
+							]
+						},
+						"description": "Фильтр по статусу: queued, sent, delivered, discarded."
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "Health",
+			"item": [
+				{
+					"name": "Health check",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test('Status 200 OK', function () {",
+									"    pm.response.to.have.status(200);",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/up",
+							"host": ["{{baseUrl}}"],
+							"path": ["up"]
+						},
+						"description": "Laravel health endpoint."
+					},
+					"response": []
+				}
+			]
+		}
+	]
+}
